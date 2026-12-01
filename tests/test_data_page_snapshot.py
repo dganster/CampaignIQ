@@ -65,26 +65,21 @@ render(st,service,USER,deployment=True,selected_account_id='account-id',page_dat
     assert 'View published results' in [b.label for b in at.button]
 
 
-def test_dashboard_passes_one_page_to_both_views_without_legacy_listing(monkeypatch):
+def test_dashboard_passes_one_authorized_page_to_task_view(monkeypatch):
     from streamlit.testing.v1 import AppTest
     from tests.test_account_dashboard_view import app_code
-    from campaigniq.ui import account_legacy_results_view,account_signedin_inputs_view
-    # Restore script-level module substitutions before subsequent AppTests.
-    monkeypatch.setattr(account_legacy_results_view,'render',account_legacy_results_view.render)
-    monkeypatch.setattr(account_signedin_inputs_view,'render',account_signedin_inputs_view.render)
+    from campaigniq.ui import account_data_page_view
+    def task_view(st,service,user,account_id,*,account,page_data):
+        assert account_id==account.id=='a'
+        assert page_data=={'retained_months':('2025-01',)}
+        st.caption('Task page received exact authorized account snapshot')
+    monkeypatch.setattr(account_data_page_view,'render',task_view)
     extra='''
-from campaigniq.ui import account_legacy_results_view as legacy_view,account_signedin_inputs_view as inputs_view
 page=dict(retained_months=('2025-01',))
 st.session_state.setdefault('page_calls',[])
 def data_page(user,account,*,preferred_draft_id=None):
     st.session_state.page_calls.append(account)
     return page
-def existing(st,service,user,account,*,deployment,months):
-    assert deployment and months is page['retained_months']
-def inputs(st,service,user,*,selected_account_id,deployment,page_data):
-    assert deployment and page_data is page
-legacy_view.render=existing
-inputs_view.render=inputs
 Service.continue_existing=True
 Service.inputs=SimpleNamespace(data_page=data_page)
 Service.legacy=SimpleNamespace()
@@ -93,4 +88,5 @@ render(UI(),Service(),administration=None,deployment=True)
     source=app_code().replace('render(UI(),Service(),administration=None)',extra)
     at=AppTest.from_string(source).run(timeout=25)
     next(r for r in at.radio if r.label=='Navigate').set_value('Data').run(timeout=25)
-    assert not at.exception and at.session_state.page_calls==['a']
+    assert not at.exception and not at.error and at.session_state.page_calls==['a']
+    assert any('exact authorized' in c.value for c in at.caption)

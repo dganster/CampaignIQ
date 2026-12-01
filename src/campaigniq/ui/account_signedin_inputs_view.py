@@ -9,14 +9,14 @@ from campaigniq.broker_account_binding import KINDS
 from campaigniq.import_draft_bridge import RestoredUpload
 
 
-def render(st, service, server_user, *, selected_account_id=None, deployment=False, page_data=None):
+def render(st, service, server_user, *, selected_account_id=None, deployment=False, page_data=None, prepare_only=False, inline=False, show_settings=True):
     if type(deployment) is not bool:raise ValueError("Explicit application view mode required")
     if deployment:
         from campaigniq.performance_monitor import TimedService
         service=TimedService(service)
     try:
         overview = page_data['overview'] if deployment and page_data is not None else service.gateway.overview(server_user)
-        with st.expander('Monthly workspace' if deployment else 'Monthly inputs for new brokerage accounts'):
+        with nullcontext() if inline else st.expander('Monthly workspace' if deployment else 'Monthly inputs for new brokerage accounts'):
             st.caption('Save source documents, check closing inventory, and publish a reconciled month for the selected account.' if deployment else
                 'Local development only. Existing workspace records are untouched. Publish locally stores a reconciled month only in the local development database.')
             if not overview.accounts:
@@ -46,31 +46,13 @@ def render(st, service, server_user, *, selected_account_id=None, deployment=Fal
                 else:
                     st.info('An administrator must enable local monthly input storage.')
                 return
-            if account.suffixes:
+            if account.suffixes and show_settings:
                 (st.caption if deployment else st.success)('Broker account bound: ' + '; '.join(kind.capitalize() + ' ending ' + suffix
                            for kind, suffix in account.suffixes))
-            else:
-                st.info('Bind the full broker account identifier before saving documents.')
-            if overview.administrator and not account.archived:
-                with st.expander('Account settings',expanded=not bool(account.suffixes)) if guided else nullcontext():
-                    form_key = key + ':binding:' + str(st.session_state.get(key + ':binding-epoch', 0))
-                    revision_key = form_key + ':revision'
-                    if revision_key not in st.session_state:
-                        st.session_state[revision_key] = overview.directory_revision
-                    with st.form(form_key, clear_on_submit=True):
-                        kind = st.selectbox('Account identifier type', KINDS, key=form_key + ':kind')
-                        number = st.text_input('Full broker account identifier', autocomplete='off', key=form_key + ':number')
-                        confirm = st.checkbox('Confirm replacement of the existing identifier', key=form_key + ':confirm')
-                        st.caption('Schwab securities and Forex identifiers are separate. Only the final four digits are displayed. '
-                                   'Crypto statements use a separate owner source review below.')
-                        if st.form_submit_button('Save broker binding'):
-                            service.gateway.bind(server_user, account_id, kind, number,
-                                expected_revision=st.session_state[revision_key], confirm_replace=confirm)
-                            st.session_state[key + ':binding-epoch'] = st.session_state.get(key + ':binding-epoch', 0) + 1
-                            st.rerun()
-                    if st.button('Reload broker binding', key=key + ':reload-binding'):
-                        st.session_state[key + ':binding-epoch'] = st.session_state.get(key + ':binding-epoch', 0) + 1
-                        st.rerun()
+            elif not account.suffixes:
+                st.info('Set up the broker account identifier under Settings and troubleshooting before saving documents.')
+            if show_settings:
+                render_account_settings(st,service,server_user,account,overview,key=key,guided=guided)
             screen_data=page_data if deployment else None
             if combined_screen and screen_data is None:
                 from campaigniq.account_deployment_application import DraftSelectionUnavailable
@@ -99,7 +81,7 @@ def render(st, service, server_user, *, selected_account_id=None, deployment=Fal
             published_periods.update(f'{d.year:04d}-{d.month:02d}' for identifier,d in drafts.items() if statuses[identifier])
             if account.writable:
                 suggested_year,suggested_month=next_month(published_periods)
-                with st.expander('Start or resume a month'):
+                with st.expander('Start another month' if prepare_only else 'Start or resume a month', expanded=prepare_only and not any(not statuses[i] for i in drafts)):
                     st.caption('Choose a month to create a draft or resume an existing one. Published months remain read-only.')
                     with st.form(key + ':create'):
                         year = int(st.number_input('Year', min_value=1900, max_value=2200, value=suggested_year, key=key + ':year'))
@@ -114,13 +96,17 @@ def render(st, service, server_user, *, selected_account_id=None, deployment=Fal
                             st.rerun()
             else:
                 st.info('View access only. Saved documents remain readable; uploads are disabled.')
+            if prepare_only:
+                drafts = {i:d for i,d in drafts.items() if not statuses[i]}
             if not drafts:
-                st.info('No saved monthly drafts. Open Start or resume a month to choose a reporting month.' if account.writable else 'No saved monthly drafts are available to view.')
+                st.info(('No unfinished month. Choose a reporting month above to begin.' if account.writable else 'No unfinished months are available to view.') if prepare_only else ('No saved monthly drafts. Open Start or resume a month to choose a reporting month.' if account.writable else 'No saved monthly drafts are available to view.'))
                 return
             ordered=sorted(drafts,key=lambda identifier:(drafts[identifier].year,drafts[identifier].month),reverse=True)
+            if prepare_only and st.session_state.get(key+':draft') not in drafts:
+                st.session_state[key+':draft']=ordered[0]
             if key+':draft' not in st.session_state and screen_data is not None and screen_data['selected'] is not None:
                 st.session_state[key+':draft']=screen_data['selected']
-            selected = st.selectbox('Saved month', ordered,
+            selected = st.selectbox('Month to prepare' if prepare_only else 'Saved month', ordered,
                 format_func=lambda value: month_option(drafts[value],statuses[value]), key=key + ':draft')
             if screen_data is not None and selected!=screen_data['selected']:
                 st.rerun()
@@ -130,13 +116,18 @@ def render(st, service, server_user, *, selected_account_id=None, deployment=Fal
             display=screen_data['display'] if screen_data is not None else displays.get(selected)
             published = display['published'] if display is not None else service.published(server_user, account_id, draft.id, draft.revision)
             month_label = date(draft.year, draft.month, 1).strftime('%B %Y')
-            with st.expander('Month details'):
-                st.caption('Saved document revision ' + str(draft.revision))
-                st.caption('Reporting month: ' + f'{draft.year:04d}-{draft.month:02d}')
+            if not prepare_only:
+                with st.expander('Month details'):
+                    st.caption('Saved document revision ' + str(draft.revision))
+                    st.caption('Reporting month: ' + f'{draft.year:04d}-{draft.month:02d}')
             if published:
                 st.success('Published · ' + month_label + '. This month is published. Saved originals are preserved.' if deployment else 'This month is published locally. Saved originals are preserved.')
             else:
-                st.caption('Draft · ' + month_label + '. Published history is preserved.')
+                if prepare_only:
+                    st.subheader('Prepare ' + month_label)
+                    st.caption('Your saved documents are kept while you complete this month. Published results change only after you review and explicitly publish.')
+                else:
+                    st.caption('Draft · ' + month_label + '. Published history is preserved.')
             guided=deployment and callable(getattr(service,'saved_documents',None))
             no_trading_path=False
             markets=('Equities and options','Forex','Futures','Crypto')
@@ -166,6 +157,10 @@ def render(st, service, server_user, *, selected_account_id=None, deployment=Fal
                 if not no_trading_path and not markets:
                     st.info('Select at least one market to continue.');return
                 st.subheader('2. Documents')
+                if prepare_only:
+                    from campaigniq.ui.account_data_page_view import document_checklist
+                    st.table(document_checklist(saved_roles, markets, no_trading=no_trading_path))
+                    st.caption('Saved means uploaded, not yet approved. Review month checks completeness, account ownership and reconciliation; extra evidence may be needed.')
                 if no_trading_path:
                     st.caption('Save the monthly Brokerage Statement. Empty trading reports are not required.')
                     if saved_roles:st.caption('Use Correct this draft or start over above to remove mistaken saved uploads.')
@@ -363,6 +358,29 @@ def render(st, service, server_user, *, selected_account_id=None, deployment=Fal
     except Exception:
         st.error('Account inputs could not be verified. Reload before retrying.' if deployment else 'Local inputs could not be verified. Reload before retrying.')
 
+
+def render_account_settings(st,service,server_user,account,overview,*,key,guided=True):
+    account_id=account.id
+    if overview.administrator and not account.archived:
+        with st.expander('Account settings',expanded=not bool(account.suffixes)) if guided else nullcontext():
+            form_key = key + ':binding:' + str(st.session_state.get(key + ':binding-epoch', 0))
+            revision_key = form_key + ':revision'
+            if revision_key not in st.session_state:
+                st.session_state[revision_key] = overview.directory_revision
+            with st.form(form_key, clear_on_submit=True):
+                kind = st.selectbox('Account identifier type', KINDS, key=form_key + ':kind')
+                number = st.text_input('Full broker account identifier', autocomplete='off', key=form_key + ':number')
+                confirm = st.checkbox('Confirm replacement of the existing identifier', key=form_key + ':confirm')
+                st.caption('Schwab securities and Forex identifiers are separate. Only the final four digits are displayed. '
+                           'Crypto statements use a separate owner source review below.')
+                if st.form_submit_button('Save broker binding'):
+                    service.gateway.bind(server_user, account_id, kind, number,
+                        expected_revision=st.session_state[revision_key], confirm_replace=confirm)
+                    st.session_state[key + ':binding-epoch'] = st.session_state.get(key + ':binding-epoch', 0) + 1
+                    st.rerun()
+            if st.button('Reload broker binding', key=key + ':reload-binding'):
+                st.session_state[key + ':binding-epoch'] = st.session_state.get(key + ':binding-epoch', 0) + 1
+                st.rerun()
 
 def show_published_results(st,service,server_user,account_id,draft,*,deployment):
     from decimal import Decimal
