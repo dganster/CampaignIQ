@@ -7,7 +7,7 @@ def render(st,service,user,account_id,draft,*,key,writable,published,inventory=N
     rows=inventory['documents']
     active=[r for r in rows if not r['superseded'] and not r['role'].startswith(AUDIT_PREFIX)]
     st.subheader('Saved documents')
-    sources=[r for r in active if r['role'] not in CONFIRMATIONS]
+    sources=[r for r in active if r['role'] not in CONFIRMATIONS and r['role']!='monthly_market_selection_v1']
     if sources:st.table([dict(Document=r['purpose'],Filename=r['filename'],Status='Saved') for r in sources])
     else:st.caption('No source documents saved for this month.')
     if rows:

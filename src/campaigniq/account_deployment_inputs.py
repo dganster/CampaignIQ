@@ -108,6 +108,31 @@ class DeploymentMonthlyInputs(BoundAccountImportPreviewService):
             replacement=InputStatus('account:'+ROLE,False,str(error))
         return tuple(replacement if item.role=='account:'+ROLE else item for item in checks)
 
+    def market_selection(self,user,account_id,draft_id,revision):
+        from campaigniq.account_market_selection import load
+        if type(revision) is not int or revision < 0:raise ValueError('Displayed revision required')
+        with self.gateway.transaction(user,account_id) as session:
+            draft=self._lock(session,draft_id)
+            if draft.revision!=revision:raise ValueError('Draft changed; reload market choices')
+            return load(session,draft)
+
+    def save_market_selection(self,user,account_id,draft_id,revision,markets):
+        from campaigniq.account_market_selection import load,validate,encode,ROLE
+        selected=validate(markets)
+        if type(revision) is not int or revision < 0:raise ValueError('Displayed revision required')
+        with self.gateway.transaction(user,account_id,write=True) as session:
+            draft=self._lock(session,draft_id,write=True)
+            if draft.revision!=revision:raise ValueError('Draft changed; reload market choices')
+            if session.artifacts.list_keys(prefix=f'{draft.year:04d}-{draft.month:02d}-'):
+                raise ValueError('Published month market choices are preserved')
+            prior=load(session,draft)
+            if prior==selected:return revision
+            updated=session.drafts.upload(draft.id,ROLE,'monthly-market-choices.json','text/plain',
+                encode(session,draft,selected),replace=prior is not None)
+            if load(session,session.drafts.get(draft.id))!=selected:
+                raise ValueError('Market choices post-write verification failed')
+            return updated
+
     def confirm_empty_futures_opening(self,user,account_id,draft_id,revision,*,confirm_empty_opening=False):
         """Owner assertion only. It grants no access and never publishes artifacts."""
         import json

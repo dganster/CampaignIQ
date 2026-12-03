@@ -153,7 +153,15 @@ def render(st, service, server_user, *, selected_account_id=None, deployment=Fal
                     defaults=['Equities and options']
                     for name,token in (('Forex','forex'),('Futures','futures'),('Crypto','crypto')):
                         if any(token in r for r in saved_roles):defaults.append(name)
-                    markets=st.multiselect('Markets to include this month',markets,default=defaults,key=stable_key+':markets',disabled=published)
+                    durable_markets=callable(getattr(service,'market_selection',None))
+                    saved_markets=service.market_selection(server_user,account_id,draft.id,draft.revision) if durable_markets else None
+                    markets=st.multiselect('Markets to include this month',markets,default=saved_markets if saved_markets is not None else defaults,key=stable_key+':markets',disabled=published or (durable_markets and not account.writable))
+                    if durable_markets and account.writable and markets:
+                        if st.button('Save market choices',key=key+':save-markets'):
+                            service.save_market_selection(server_user,account_id,draft.id,draft.revision,markets)
+                            st.session_state[stable_key+':notice']='Market choices saved for '+month_label+'.'
+                            st.rerun()
+                        st.caption('Save market choices to remember them when you return to this month.')
                 if not no_trading_path and not markets:
                     st.info('Select at least one market to continue.');return
                 st.subheader('2. Documents')

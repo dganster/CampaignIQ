@@ -210,3 +210,23 @@ def verify_application(c,passed):
     assert after['catalog_sha256']==financial['catalog_sha256']
     assert {k:v for k,v in after['rows'].items() if k not in excluded}=={k:v for k,v in financial['rows'].items() if k not in excluded}
     passed('application_reads_preferences_and_sharing_preserve_every_committed_financial_artifact_draft_and_original')
+
+    # A new unpublished draft stores workflow choices independently of uploads.
+    selection_draft=app.inputs.create(c.user,account,2025,2)
+    selection_before=c.snapshot()
+    choices=['Equities and options','Forex','Futures','Crypto']
+    assert app.inputs.market_selection(c.user,account,selection_draft.id,selection_draft.revision) is None
+    selected_revision=app.inputs.save_market_selection(c.user,account,selection_draft.id,selection_draft.revision,choices)
+    fresh=DeploymentApplication(c.reader,c.writer,c.store,publication_enabled=True)
+    assert fresh.inputs.market_selection(c.user,account,selection_draft.id,selected_revision)==choices
+    assert fresh.inputs.save_market_selection(c.user,account,selection_draft.id,selected_revision,choices)==selected_revision
+    stable=c.snapshot()
+    for user,revision in ((c.foreign,selected_revision),(c.user,selection_draft.revision)):
+        try:fresh.inputs.save_market_selection(user,account,selection_draft.id,revision,['Crypto'])
+        except (PermissionError,ValueError):pass
+        else:raise AssertionError('Foreign or stale market choices accepted')
+        assert c.snapshot()==stable
+    selected_after=c.snapshot()
+    excluded={'import_drafts','import_draft_documents'}
+    assert {k:v for k,v in selected_after['rows'].items() if k not in excluded}=={k:v for k,v in selection_before['rows'].items() if k not in excluded}
+    passed('market_choices_persist_across_application_instances_without_uploads_reject_foreign_and_stale_writes_and_preserve_financials')

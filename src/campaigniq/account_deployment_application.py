@@ -58,6 +58,8 @@ class DeploymentMonthlyApplication:
         self.publication_enabled=publication_enabled
         self.multi_asset_enabled=getattr(publisher,'multi_asset_enabled',False)
         self.gateway=DeploymentInputViewGateway(inputs.gateway)
+    def market_selection(self,*args,**kwargs):return self._inputs.market_selection(*args,**kwargs)
+    def save_market_selection(self,*args,**kwargs):return self._inputs.save_market_selection(*args,**kwargs)
     def saved_documents(self,*args,**kwargs):return self._inputs.saved_documents(*args,**kwargs)
     def draft_recovery_preview(self,*args,**kwargs):return self._inputs.draft_recovery_preview(*args,**kwargs)
     def recover_draft(self,*args,**kwargs):return self._inputs.recover_draft(*args,**kwargs)
