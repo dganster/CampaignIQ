@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import re
-from collections import Counter
+from collections import defaultdict, deque
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -40,6 +40,50 @@ def _date(text: str) -> date:
 def _key(fill: dict) -> tuple:
     return (fill["executed_at"], fill["pair"], fill["side"],
             Decimal(fill["quantity"]), Decimal(fill["price_usd"]))
+
+
+def _match_ledger_fills(fills: list[dict], ledger_fills: list[dict]) -> bool:
+    """Match exact rows first, then mutually unique same-day one-second offsets."""
+    exact = defaultdict(deque)
+    for index, fill in enumerate(ledger_fills):
+        exact[_key(fill)].append(index)
+    matched = {}
+    for index, fill in enumerate(fills):
+        candidates = exact.get(_key(fill))
+        if candidates:
+            matched[index] = candidates.popleft()
+
+    remaining = defaultdict(list)
+    for pool in exact.values():
+        for index in pool:
+            fill = ledger_fills[index]
+            stamp, *contract = _key(fill)
+            remaining[tuple(contract)].append((index, datetime.fromisoformat(stamp)))
+
+    candidates_by_fill = {}
+    competing_fills = defaultdict(int)
+    for index, fill in enumerate(fills):
+        if index in matched:
+            continue
+        stamp, *contract = _key(fill)
+        execution = datetime.fromisoformat(stamp)
+        candidates = [
+            ledger_index for ledger_index, posted in remaining[tuple(contract)]
+            if execution.date() == posted.date()
+            and abs((execution - posted).total_seconds()) == 1
+        ]
+        candidates_by_fill[index] = candidates
+        for ledger_index in candidates:
+            competing_fills[ledger_index] += 1
+
+    for index, candidates in candidates_by_fill.items():
+        if len(candidates) == 1 and competing_fills[candidates[0]] == 1:
+            matched[index] = candidates[0]
+
+    for index, ledger_index in matched.items():
+        for field in ("reference", "principal_usd", "fee_usd", "trade_date"):
+            fills[index][field] = ledger_fills[ledger_index][field]
+    return len(matched) == len(fills) == len(ledger_fills)
 
 
 def read_crypto_report(
@@ -160,18 +204,9 @@ def read_crypto_report(
             elif kind not in {"BAL", "FND"}:
                 warnings.append(f"Crypto cash activity {kind} retained for review.")
 
-    ledger_match = Counter(map(_key, fills)) == Counter(map(_key, ledger_fills))
+    ledger_match = _match_ledger_fills(fills, ledger_fills)
     if not ledger_match:
         warnings.append("Crypto execution history and cash-ledger fills do not match; amounts and fees need review.")
-    pools = {}
-    for fill in ledger_fills:
-        pools.setdefault(_key(fill), []).append(fill)
-    for fill in fills:
-        candidates = pools.get(_key(fill), [])
-        if candidates:
-            matched = candidates.pop(0)
-            for name in ("reference", "principal_usd", "fee_usd", "trade_date"):
-                fill[name] = matched[name]
 
     holdings = {}
     for section in snapshots:
