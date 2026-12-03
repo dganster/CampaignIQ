@@ -94,3 +94,20 @@ def test_new_layout_rejects_mismatched_expiration():
              '      Activity 105.00 C 09/19/26']
     with pytest.raises(ValueError, match='disagrees'):
         read_option_expiration_events(lines, start=date(2026, 9, 1), end=date(2026, 9, 30))
+
+
+
+def test_expiration_reads_strike_joined_to_description():
+    lines = [
+        '11/23 Other Expired Long ABC 11/20/2026 CALL FUND NAME$52 1.0000',
+        '      Activity 52.00 C EXP 11/20/26',
+    ]
+    events = read_option_expiration_events(lines, start=date(2026, 11, 1), end=date(2026, 11, 30))
+    assert len(events) == 1
+    assert events[0].occurred_at.date() == date(2026, 11, 23)
+    assert events[0].changes[0].instrument.strike == Decimal('52')
+    with pytest.raises(ValueError, match='disagrees'):
+        read_option_expiration_events(
+            [lines[0], lines[1].replace('52.00', '53.00')],
+            start=date(2026, 11, 1), end=date(2026, 11, 30),
+        )
