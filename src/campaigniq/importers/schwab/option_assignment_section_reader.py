@@ -228,7 +228,7 @@ def _read_statement_period(lines: list[str]) -> tuple[date, date] | None:
     """
     periods = set()
     for index, line in enumerate(lines):
-        if not (line.lstrip().startswith("Statement Period") or re.search(
+        if not (re.match(r"^Statement Period(?=\s|:|$)", line.lstrip()) or re.search(
             r"\bStatement Period(?:\s*$|\s+(?:" + "|".join(_MONTHS) + r")\b)",
             line,
         )):

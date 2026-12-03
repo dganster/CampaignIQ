@@ -57,3 +57,22 @@ def test_assignment_preserves_transaction_and_trade_dates() -> None:
     assert len(rows) == 1
     assert rows[0].transaction_date == date(2026, 7, 1)
     assert rows[0].trade_date == date(2026, 6, 30)
+
+def test_assignment_period_ignores_disclosure_continuation() -> None:
+    lines = [
+        "Account Number   Statement Period",
+        "November 1-30, 2026",
+        "11/20",
+        "Other Activity",
+        "Option Assignment",
+        "ABC",
+        "11/20/2026 100.00 C",
+        "CALL ABC",
+        "1.0000",
+        "Statement Period. Interest is paid monthly.",
+    ]
+
+    rows = read_option_assignment_section(lines)
+
+    assert len(rows) == 1
+    assert rows[0].transaction_date == date(2026, 11, 20)
