@@ -19,7 +19,7 @@ _HEADER = re.compile(
     r"^\s*(?:(?P<month>\d{2})/(?P<day>\d{2})\s+)?Other\s+"
     r"Expired\s+(?P<side>Long|Short)\s+(?P<symbol>[A-Z][A-Z0-9.]*)\s+"
     r"(?:(?P<inline_expiration>\d{2}/\d{2}/\d{4})\s+)?"
-    r"(?P<type>CALL|PUT)\b.*?\s+\$(?P<strike>[\d,]+(?:\.\d+)?)\b.*?\s+"
+    r"(?P<type>CALL|PUT)\b.*?\$(?P<strike>[\d,]+(?:\.\d+)?)\b.*?\s+"
     r"(?P<quantity>\([\d,]+(?:\.\d+)?\)|[\d,]+(?:\.\d+)?)\s*$"
 )
 _OLD_CONTRACT = re.compile(r"\b(?P<expiration>\d{2}/\d{2}/\d{4})\s+(?:EXP\s+)?(?P<detail_expiration>\d{2}/\d{2}/\d{2})\b")
