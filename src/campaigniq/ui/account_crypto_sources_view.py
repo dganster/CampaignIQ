@@ -4,7 +4,7 @@ from hashlib import sha256
 
 
 def render(st,service,user,account_id,draft,*,key,writable,published):
-    with st.expander('Crypto statements and source review'):
+    with st.expander('Crypto documents and source checks', expanded=writable and not published):
         st.caption('Crypto has its own account. Supply the previous and current monthly PDFs, plus the saved Trade History. '
             'Your confirmation links these exact documents to this account; it is not broker verification.')
         if writable and not published:
