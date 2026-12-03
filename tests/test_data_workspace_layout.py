@@ -11,7 +11,7 @@ def test_empty_draft_hides_empty_history_and_recovery_without_selecting_activity
     assert not app.exception
     assert app.radio[0].value is None
     labels = [e.label for e in app.expander]
-    assert 'Upload and recovery history' not in labels
+    assert 'Document history' not in labels
     assert 'Correct this draft or start over' not in labels
     assert any(e.label == 'Start or resume a month' and not e.proto.expanded for e in app.expander)
     assert any(e.label == 'Month details' and not e.proto.expanded for e in app.expander)
@@ -24,7 +24,7 @@ def test_nonempty_unpublished_draft_keeps_history_and_reviewed_correction():
     app = screen(saved=True)
     assert not app.exception
     labels = [e.label for e in app.expander]
-    assert 'Upload and recovery history' in labels
+    assert 'Document history' in labels
     assert 'Correct this draft or start over' in labels
     assert any(b.label == 'Review removal' for b in app.button)
     assert not any(b.label == 'Remove from this draft' for b in app.button)
@@ -86,5 +86,5 @@ def test_history_only_inventory_is_preserved_without_unusable_recovery():
     roles = render(ui, None, None, 'account', None, key='draft', writable=True,
                    published=False, inventory=inventory)
     assert inventory == before and roles == set()
-    assert ui.expanders == ['Upload and recovery history']
+    assert ui.expanders == ['Document history']
     assert ui.tables[0][0]['Status'] == 'Superseded'

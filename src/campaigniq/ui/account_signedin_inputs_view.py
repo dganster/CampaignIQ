@@ -171,6 +171,10 @@ def render(st, service, server_user, *, selected_account_id=None, deployment=Fal
                 if guided:roles=tuple(r for r in roles if ('forex' not in r or 'Forex' in markets) and ('crypto' not in r or 'Crypto' in markets))
                 if no_trading_path:roles=('schwab_brokerage_statement',)
                 from campaigniq.account_draft_recovery import label
+                if guided and not no_trading_path:
+                    st.markdown('#### Securities and Forex documents')
+                    if 'Futures' in markets or 'Crypto' in markets:
+                        st.caption('Use this document selector for securities and Forex reports. Futures and Crypto have dedicated upload sections below, still within Documents.')
                 if guided and len(roles)==1:
                     role=roles[0];st.caption('Document: '+label(role))
                 else:
@@ -223,13 +227,8 @@ def render(st, service, server_user, *, selected_account_id=None, deployment=Fal
                                 service.confirm_empty_futures_opening(server_user,account_id,draft.id,draft.revision,
                                     confirm_empty_opening=empty)
                                 st.rerun()
-            no_trading=False
-            if guided:st.subheader('3. Review and publish')
-            if deployment and (not guided or no_trading_path) and callable(getattr(service,'no_trading_preview',None)):
-                from campaigniq.ui.account_no_trading_view import render as render_no_trading
-                no_trading=render_no_trading(st,service,server_user,account_id,draft,key=key,writable=account.writable,published=published,guided=guided,context=overview.directory_revision if guided else None)
             if deployment and not no_trading_path and 'Futures' in markets and hasattr(service, 'futures_preview'):
-                with st.expander('Futures statement and accounting preview'):
+                with st.expander('Futures documents and source checks', expanded=guided):
                     st.caption('Save the empty opening confirmation first. This separate preview does not publish a month.')
                     if account.writable and not published:
                         with st.form(key + ':futures-statement', clear_on_submit=False):
@@ -277,6 +276,11 @@ def render(st, service, server_user, *, selected_account_id=None, deployment=Fal
             if deployment and not no_trading_path and 'Forex' in markets and hasattr(service,'review_forex_cash_sources'):
                 from campaigniq.ui.account_forex_cash_review_view import render as render_forex_cash
                 render_forex_cash(st,service,server_user,account_id,draft,key=key,writable=account.writable,published=published)
+            no_trading=False
+            if guided:st.subheader('3. Review and publish')
+            if deployment and (not guided or no_trading_path) and callable(getattr(service,'no_trading_preview',None)):
+                from campaigniq.ui.account_no_trading_view import render as render_no_trading
+                no_trading=render_no_trading(st,service,server_user,account_id,draft,key=key,writable=account.writable,published=published,guided=guided,context=overview.directory_revision if guided else None)
             forex = ('Forex' in markets and not no_trading_path) if guided else st.checkbox('Forex applicable', value=not no_trading, key=key + (':forex:no-trading' if no_trading else ':forex'))
             crypto = ('Crypto' in markets and not no_trading_path) if guided else st.checkbox('Crypto applicable', value=not no_trading, key=key + (':crypto:no-trading' if no_trading else ':crypto'))
             if deployment and not guided and not no_trading_path and not no_trading and hasattr(service, 'futures_monthly_preview'):

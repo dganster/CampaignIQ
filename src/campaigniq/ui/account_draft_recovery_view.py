@@ -11,7 +11,8 @@ def render(st,service,user,account_id,draft,*,key,writable,published,inventory=N
     if sources:st.table([dict(Document=r['purpose'],Filename=r['filename'],Status='Saved') for r in sources])
     else:st.caption('No source documents saved for this month.')
     if rows:
-        with st.expander('Upload and recovery history'):
+        with st.expander('Document history'):
+            st.caption('Current uploads and earlier versions kept after replacements or corrections. Viewing this history does not change the month.')
             st.table([dict(Document=r['purpose'],Filename=r['filename'],Status='Superseded' if r['superseded'] else 'Current') for r in rows])
     roles={r['role'] for r in active}
     if not active or not writable or published or inventory['protected']:return roles
