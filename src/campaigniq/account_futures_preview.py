@@ -77,7 +77,7 @@ def evaluate(service,session,draft,pdf_bytes):
     context=dict(history_sha256=confirmed['history_sha256'],binding_digest=confirmed['binding_digest'],
         opening_confirmation_sha256=digest(receipt_bytes),statement_sha256=digest(pdf_bytes),
         gmi_account_digest=account,
-        statement_date=statement_controls(text)['statement_date'])
+        statement_date=statement_controls(text, allow_omitted_futures_pnl=True)['statement_date'])
     return context,result
 
 

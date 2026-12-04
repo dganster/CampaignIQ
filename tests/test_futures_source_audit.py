@@ -112,3 +112,14 @@ def test_money_rejects_nonfinite_and_reads_trailing_negative():
     assert str(money('1,239.40-')) == '-1239.40'
     with pytest.raises(ValueError):
         money('NaN')
+
+
+
+def test_omitted_futures_pnl_requires_cash_reconciliation(tmp_path):
+    omitted = TEXT.replace('NET FUTURES PROFIT OR LOSS 10.00- 10.00-\n', '')
+    assert not audit(history(tmp_path), omitted, year=2026, month=10)['cash_reconciled']
+    balanced = omitted.replace('85.00', '95.00')
+    assert audit(history(tmp_path, cash=CASH[:2]), balanced, year=2026, month=10)['cash_reconciled']
+    malformed = balanced.replace('NET OPTION PREMIUM', 'NET FUTURES PROFIT OR LOSS unreadable\nNET OPTION PREMIUM')
+    with pytest.raises(ValueError, match='Missing or ambiguous futures statement control'):
+        audit(history(tmp_path, cash=CASH[:2]), malformed, year=2026, month=10)

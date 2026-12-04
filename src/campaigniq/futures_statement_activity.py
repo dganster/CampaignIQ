@@ -26,7 +26,7 @@ def _series(description):
         root = 'E' + product[-1] + 'C'
     elif re.fullmatch(r'CME EMINMONW[1-5]', product):
         root = 'E' + product[-1] + 'A'
-    elif re.fullmatch(r'CME MINIS&PW[1-4]', product):
+    elif re.fullmatch(r'(?:CME MINIS&PW|IMM E-MINI W)[1-4]', product):
         root = 'EW' + product[-1]
     else:
         raise ValueError('Unsupported futures PDF product; no generic S&P mapping')

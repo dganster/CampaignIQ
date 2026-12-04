@@ -33,7 +33,7 @@ def money(value: str) -> Decimal:
     return result
 
 
-def statement_controls(text: str) -> dict:
+def statement_controls(text: str, *, allow_omitted_futures_pnl=False) -> dict:
     if 'MONTHLY STATEMENT' not in text or '*SEGREGATED USD*' not in text:
         raise ValueError('Unrecognized USD futures monthly statement')
     dates = set(re.findall(r'STATEMENT DATE:\s*([A-Z]{3} \d{1,2}, \d{4})', text))
@@ -48,6 +48,10 @@ def statement_controls(text: str) -> dict:
         ('TOTAL COMMISSION AND FEES', 'commission_and_fees'),
     ):
         matches = re.findall(r'^\s*' + re.escape(label) + r'\s+([\d,.-]+)\s+([\d,.-]+)\s*$', text, re.M)
+        if (allow_omitted_futures_pnl and key == 'net_futures_profit_loss'
+                and label not in text.upper()):
+            result[key] = '0'
+            continue
         if len(matches) != 1:
             raise ValueError('Missing or ambiguous futures statement control: ' + label)
         native, converted = map(money, matches[0])
@@ -61,7 +65,7 @@ def statement_controls(text: str) -> dict:
 
 def audit(history: Path, statement_text: str, *, year: int, month: int) -> dict:
     # Only local file reads. No database imports or storage adapters.
-    controls = statement_controls(statement_text)
+    controls = statement_controls(statement_text, allow_omitted_futures_pnl=True)
     stated = date.fromisoformat(controls['statement_date'])
     if (stated.year, stated.month) != (year, month):
         raise ValueError('Futures statement is for another month')

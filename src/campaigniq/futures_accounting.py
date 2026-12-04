@@ -327,6 +327,9 @@ def preview(history: Path, statement_text: str, *, year: int, month: int) -> dic
     if Counter(expected) != Counter(orders):
         raise ValueError('Every futures order must match broker premium cash without deduplication')
     options, futures, exercises = replay(fills, deliveries)
+    if ('NET FUTURES PROFIT OR LOSS' not in statement_text.upper()
+            and (deliveries or futures.realized)):
+        raise ValueError('Futures statement omits P/L despite underlying futures activity')
     activity_checks = verify_activity(statement_text, fills, deliveries, year=year, month=month,
         premium_cash=premium_cash, all_fees=fees, sweeps=sweeps, futures_pnl=futures.realized, offsets=exercises,
         cash_activity=money(controls['statement_controls']['cash_activity']))
