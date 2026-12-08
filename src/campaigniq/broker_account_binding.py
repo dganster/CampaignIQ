@@ -73,9 +73,17 @@ def document_identity(role,text):
         kind='forex'; values=re.findall(r'Account \(USD\):\s*([^,\s]+)',text)
     elif role=='schwab_forex_monthly_statement':
         kind='forex'; values=[]
-        for area in re.split(r'Account\s+Account Currency',text)[1:]:
-            match=re.match(r'\s*([0-9]+)\s+USD\b',area)
-            if not match: raise ValueError('Document account identifier is missing, masked, or ambiguous')
+        # Schwab can print the cash summary to the left of the account panel.
+        # Read only the next row in the columns beneath the explicit header.
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
+            header = re.search(r'\bAccount[ \t]+Account Currency[ \t]*$', line)
+            if not header:
+                continue
+            account_row = lines[index + 1][header.start():] if index + 1 < len(lines) else ''
+            match = re.fullmatch(r'\s*([0-9]+)[ \t]+USD[ \t]*', account_row)
+            if not match:
+                raise ValueError('Document account identifier is missing, masked, or ambiguous')
             values.append(match[1])
     elif role=='thinkorswim_trade_history':
         kind='securities'
