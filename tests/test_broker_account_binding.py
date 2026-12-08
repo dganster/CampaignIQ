@@ -89,6 +89,22 @@ def test_missing_masked_ambiguous_and_unsupported_headers_are_blocked(role,text)
     with pytest.raises(ValueError): document_identity(role,text)
 
 
+@pytest.mark.parametrize('account_row', ['  7654321        USD', '  ****321        USD', ''])
+def test_monthly_forex_identity_uses_the_account_panel(account_row):
+    header = f"{'Floating Profit/Loss $0.00':40}Account        Account Currency"
+    row = f"{'Ending Cash Balance $1,234.56':40}{account_row}"
+    statement = f"{header}\n{row}"
+    role = 'schwab_forex_monthly_statement'
+    if account_row.strip().startswith('7654321'):
+        expected = document_identity(role, 'Account Account Currency\n7654321 USD')
+        verify_document({'forex': expected}, role, statement)
+        with pytest.raises(ValueError):
+            verify_document({'forex': expected}, role, statement.replace('7654321', '1234567'))
+    else:
+        with pytest.raises(ValueError):
+            document_identity(role, statement)
+
+
 @pytest.fixture
 def bound_context(context):
     c=context
