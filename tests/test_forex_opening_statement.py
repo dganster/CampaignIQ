@@ -312,3 +312,17 @@ def test_prior_month_statement_allows_a_first_day_round_trip(files, tmp_path):
     previous.write_text(SUMMARY)
     with pytest.raises(ValueError, match='preceding month'):
         corroborate()
+
+
+def test_monthly_history_clocks_can_cross_midnight_when_execution_facts_match(files):
+    files[0].write_text(files[0].read_text().replace('08:30:21', '23:30:21'))
+    shifted = TEXT.replace('2025-12-05 10:30:21', '2025-12-06 01:30:21')
+    assert read(files, shifted).execution_ids == ('1004840489728',)
+
+    for conflicting in (
+        shifted.replace('01:30:21', '01:31:21'),
+        shifted.replace('18.15063', '18.15064'),
+        shifted.replace('1004840489728', '1004840489729'),
+    ):
+        with pytest.raises(ValueError, match='executions differ'):
+            read(files, conflicting)
