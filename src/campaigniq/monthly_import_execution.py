@@ -254,7 +254,8 @@ def execute_monthly_import(
     if monthly_forex is not None:
         from campaigniq.forex_opening_statement import read_forex_opening_statement, verify_forex_ending
         evidence = read_forex_opening_statement(Path(monthly_forex).read_text(encoding="utf-8"),
-            trade_history=tos_path, transaction_report=forex_path, period_end=contract.period_end)
+            trade_history=tos_path, transaction_report=forex_path, period_end=contract.period_end,
+            previous_statement=supplied_inputs.get(MonthlyInputRole.SCHWAB_FOREX_PREVIOUS_STATEMENT))
         verify_forex_ending(result.ending_lot_book, evidence)
         if (contract.period_end.year, contract.period_end.month) in ((2025,3),(2025,8),(2025,9),(2025,11),(2025,12)):
             if contract.period_end.month in (3,11,12):

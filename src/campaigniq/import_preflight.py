@@ -86,7 +86,8 @@ def prepare_monthly_import(
     """Combine the monthly contract, file validation, and predecessor discovery."""
     contract = monthly_import_contract(year, month)
     forex_monthly_path = supplied_inputs.get(MonthlyInputRole.SCHWAB_FOREX_MONTHLY_STATEMENT)
-    if forex_monthly_path is not None:
+    forex_previous_path = supplied_inputs.get(MonthlyInputRole.SCHWAB_FOREX_PREVIOUS_STATEMENT)
+    if forex_monthly_path is not None or forex_previous_path is not None:
         contract = replace(contract, requirements=(*contract.requirements,
             MonthlyInputRequirement(role=MonthlyInputRole.SCHWAB_FOREX_MONTHLY_STATEMENT,
                 required=True, user_supplied=True,
@@ -147,16 +148,19 @@ def prepare_monthly_import(
                 )
 
     forex_monthly_validation = None
-    if forex_monthly_path is not None:
+    if forex_monthly_path is not None or forex_previous_path is not None:
         try:
             if not forex_applicable:
                 raise ValueError("Forex statement supplied while Forex is marked not applicable.")
+            if forex_monthly_path is None:
+                raise ValueError("Save the current Forex monthly statement with the previous statement.")
             from campaigniq.forex_opening_statement import read_forex_opening_statement, attach_forex_opening
             evidence = read_forex_opening_statement(
                 Path(forex_monthly_path).read_text(encoding="utf-8"),
                 trade_history=supplied_inputs[MonthlyInputRole.THINKORSWIM_TRADE_HISTORY],
                 transaction_report=supplied_inputs[MonthlyInputRole.SCHWAB_FOREX_TRANSACTION_REPORT],
-                period_end=contract.period_end)
+                period_end=contract.period_end,
+                previous_statement=forex_previous_path)
             book = opening_state.lot_book if opening_state is not None else bootstrap_opening_lot_book
             if book is None:
                 raise ValueError("Establish the base opening inventory before adding Forex opening evidence.")

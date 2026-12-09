@@ -9,6 +9,7 @@ CONFIRMATIONS=frozenset({'no_trading_owner_confirmation_v1','forex_cash_source_c
     'futures_statement_association_v1','gain_loss_account_confirmation_v1'})
 LABELS={'monthly_market_selection_v1':'Monthly market choices','schwab_brokerage_statement':'Brokerage statement','thinkorswim_trade_history':'Trade History',
     'schwab_realized_gain_loss':'Realized Gain/Loss','schwab_forex_transaction_report':'Forex transaction export',
+    'schwab_forex_previous_statement':'Forex previous month statement',
     'schwab_forex_monthly_statement':'Forex monthly statement','no_trading_owner_confirmation_v1':'No-trading confirmation',
     'futures_monthly_statement_pdf_v1':'Futures monthly statement','crypto_statement_sources_approval_v1':'Crypto source approval'}
 

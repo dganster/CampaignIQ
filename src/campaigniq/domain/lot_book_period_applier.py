@@ -123,7 +123,9 @@ class LotBookPeriodApplier:
     ) -> None:
         """Apply one event while preserving assignment provenance."""
 
-        if event.kind is PositionEventKind.SPLIT:
+        if event.kind in {
+            PositionEventKind.SPLIT, PositionEventKind.OPTION_STRIKE_ADJUSTMENT,
+        }:
             lot_book.apply_event(event)
             return
         assignment_campaign_id: str | None = None

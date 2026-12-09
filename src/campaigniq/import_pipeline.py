@@ -430,6 +430,14 @@ class PeriodImportPipeline:
             start=period_start, end=period_end,
         )
 
+        from campaigniq.importers.schwab.cost_dividend_evidence import (
+            corroborate_cost_dividend,
+        )
+        trades, cost_dividend = corroborate_cost_dividend(
+            trades, (*assignment_lines, *expiration_lines),
+            start=period_start, end=period_end,
+        )
+
         supplemental = tuple(
             trade for lines in assignment_lines
             for trade in recover_statement_allocations(
@@ -553,6 +561,15 @@ class PeriodImportPipeline:
             opening_snapshot_at=opening_snapshot_at,
             carried_opening_lot_book=carried_opening_lot_book,
         )
+
+        if cost_dividend is not None:
+            adjustment = cost_dividend.adjustment(
+                opening_lot_book, trades, position_events,
+            )
+            position_events = (*position_events, adjustment)
+            attribution_events = (*attribution_events, adjustment)
+            position_history.add_event(adjustment)
+            realized_gain_loss = cost_dividend.corroborate_realized(realized_gain_loss)
 
         from campaigniq.importers.schwab.option_split_reader import read_option_split_events
         split_events = tuple(dict.fromkeys(

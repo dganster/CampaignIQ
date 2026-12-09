@@ -183,7 +183,9 @@ class RealizedLotAttributor:
 
                 continue
 
-            if event.kind is PositionEventKind.SPLIT:
+            if event.kind in {
+                PositionEventKind.SPLIT, PositionEventKind.OPTION_STRIKE_ADJUSTMENT,
+            }:
                 self.lot_book.apply_event(event)
                 continue
             assignment_campaign_id = None

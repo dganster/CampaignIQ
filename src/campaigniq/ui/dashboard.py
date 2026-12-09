@@ -239,6 +239,11 @@ MONTHLY_UPLOAD_ROLES = (
         ("pdf", "txt"),
     ),
     (
+        MonthlyInputRole.SCHWAB_FOREX_PREVIOUS_STATEMENT,
+        "Forex previous month statement",
+        ("pdf", "txt"),
+    ),
+    (
         MonthlyInputRole.SCHWAB_CRYPTO_STATEMENT,
         "Schwab Crypto Statement (optional)",
         ("pdf", "txt"),
@@ -554,6 +559,16 @@ def _save_uploaded_monthly_inputs(*, upload_dir, uploads):
         if suffix == ".pdf":
             monthly_path = extract_pdf_text(monthly_path, upload_dir / "schwab_forex_monthly_statement.txt")
         supplied[MonthlyInputRole.SCHWAB_FOREX_MONTHLY_STATEMENT] = monthly_path
+
+    previous_role = MonthlyInputRole.SCHWAB_FOREX_PREVIOUS_STATEMENT
+    forex_previous = uploads.get(previous_role)
+    if forex_previous is not None:
+        suffix = Path(forex_previous.name).suffix.lower()
+        previous_path = upload_dir / f"forex_previous_statement{suffix}"
+        previous_path.write_bytes(forex_previous.getvalue())
+        if suffix == ".pdf":
+            previous_path = extract_pdf_text(previous_path, upload_dir / "forex_previous_statement.txt")
+        supplied[previous_role] = previous_path
 
     crypto_upload = uploads.get(MonthlyInputRole.SCHWAB_CRYPTO_STATEMENT)
     if crypto_upload is not None:
@@ -1042,7 +1057,7 @@ def render_monthly_import_wizard():
 
         if role == MonthlyInputRole.SCHWAB_CRYPTO_STATEMENT and not crypto_applicable:
             continue
-        if role in (MonthlyInputRole.SCHWAB_FOREX_TRANSACTION_REPORT, MonthlyInputRole.SCHWAB_FOREX_MONTHLY_STATEMENT) and not forex_applicable:
+        if role in (MonthlyInputRole.SCHWAB_FOREX_TRANSACTION_REPORT, MonthlyInputRole.SCHWAB_FOREX_MONTHLY_STATEMENT, MonthlyInputRole.SCHWAB_FOREX_PREVIOUS_STATEMENT) and not forex_applicable:
             continue
         st.markdown(f"**{label}**")
         guidance = _monthly_document_guidance(
@@ -1128,6 +1143,7 @@ def render_monthly_import_wizard():
         and role != MonthlyInputRole.SCHWAB_NEXT_MONTH_ASSIGNMENT_EVIDENCE
         and role != MonthlyInputRole.SCHWAB_CRYPTO_STATEMENT
         and role != MonthlyInputRole.SCHWAB_FOREX_MONTHLY_STATEMENT
+        and role != MonthlyInputRole.SCHWAB_FOREX_PREVIOUS_STATEMENT
         and (forex_applicable or role != MonthlyInputRole.SCHWAB_FOREX_TRANSACTION_REPORT)
     )
     required_uploads_supplied = all(
