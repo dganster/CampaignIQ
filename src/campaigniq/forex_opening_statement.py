@@ -169,7 +169,7 @@ def read_forex_opening_statement(text, *, trade_history, transaction_report, per
         if r.reference in history:
             raise ValueError('Duplicate history Forex execution reference.')
         history[r.reference] = (r.executed_at.date().isoformat(), r.pair, r.quantity, r.price)
-    details, effects = {}, {}
+    details, effects, statement_times = {}, {}, {}
     inside = False
     for line in text.splitlines():
         value = line.strip()
@@ -192,8 +192,18 @@ def read_forex_opening_statement(text, *, trade_history, transaction_report, per
             raise ValueError('Duplicate or inconsistent monthly Forex execution.')
         details[reference] = (day, pair, quantity, rate)
         effects[reference] = effect
+        statement_times[reference] = datetime.fromisoformat(' '.join(value.split()[:2]))
     if details != history:
-        raise ValueError('Monthly Forex statement and history executions differ.')
+        # A midnight rollover can change the displayed date. Allow the existing
+        # Schwab/Thinkorswim clock convention only when every execution proves
+        # the same offset and all non-clock facts already match by reference.
+        clocks_corroborate = details.keys() == history.keys() and all(
+            details[row.reference][1:] == history[row.reference][1:]
+            and statement_times[row.reference] - row.executed_at == timedelta(hours=2)
+            for row in rows
+        )
+        if not clocks_corroborate:
+            raise ValueError('Monthly Forex statement and history executions differ.')
     tied = {}
     for r in rows:
         tied.setdefault((r.executed_at, r.pair), []).append(r.reference)
