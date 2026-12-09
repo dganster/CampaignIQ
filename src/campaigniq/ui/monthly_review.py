@@ -21,6 +21,8 @@ def render(st,service,user,account_id,draft,*,key,signature,forex,crypto,futures
                 details=[dict(Check=row['role'],Ready=row['valid'],Detail=row.get('message','')) for row in result['validations']]
                 details.append(dict(Check='Closing positions and selected-market controls',Ready=ready))
                 for finding in result['source_findings']:st.warning(finding)
+                details.extend(dict(Check='Option strike adjustment',Ready=True,Detail=note)
+                    for note in result.get('option_adjustment_notes', ()))
             st.session_state[state]=dict(signature=signature,ready=ready,details=details)
         except (ValueError,PermissionError,FileNotFoundError) as error:
             st.session_state[state]=dict(signature=signature,ready=False,error=str(error))

@@ -271,3 +271,44 @@ def test_dashboard_saves_original_monthly_upload_and_uses_extracted_text(tmp_pat
     target=supplied[Role.SCHWAB_FOREX_MONTHLY_STATEMENT]
     assert (tmp_path/('schwab_forex_monthly_statement'+suffix.lower())).read_bytes()==b'original'
     assert target.read_text()==('extracted statement' if suffix=='.PDF' else 'original')
+
+
+def test_prior_month_statement_allows_a_first_day_round_trip(files, tmp_path):
+    prior_summary = (SUMMARY.replace('Friday, November 28, 2025', 'Friday, October 31, 2025')
+                     .replace('Wednesday, December 31, 2025', 'Friday, November 28, 2025'))
+    previous = tmp_path / 'previous.txt'
+    previous.write_text(prior_summary)
+    opening_fill = ',12/1/25,08:30:21,TRD,="1004840489727","BOT +50,000 USD/MXN @18.5",--,--,$0.00,$0.00'
+    history = files[0].read_text().replace(',12/5/25,08:30:21', ',12/1/25,08:31:21')
+    files[0].write_text(history.replace(',12/1/25,08:31:21', opening_fill + '\n,12/1/25,08:31:21'))
+    daily = FIRST.split('Open Position(s)', 1)[0] + (
+        'Open Position(s)\nClosed Position(s)\nTrade Activity Detail\n'
+        '2025-12-01 10:30:21 USD/MXN MARKET B OPEN 50,000 18.5 1004840489727 $0.00\n'
+        '2025-12-01 10:31:21 USD/MXN STOP S CLOSE (50,000) 18.15063 1004840489728 $13.75\n'
+        'Financing Report\n'
+    )
+    current = SUMMARY + '\f' + daily
+    with pytest.raises(ValueError, match='follow executions'):
+        read(files, current)
+
+    def corroborate():
+        return read_forex_opening_statement(
+            current,
+            trade_history=files[0],
+            transaction_report=files[1],
+            period_end=date(2025, 12, 31),
+            previous_statement=previous,
+        )
+
+    evidence = corroborate()
+    assert evidence.opening == evidence.closing == ()
+    assert evidence.execution_ids == ('1004840489727', '1004840489728')
+    assert len(evidence.previous_statement_sha256) == 64
+
+    previous.write_text(prior_summary.replace('1234567 USD', '7654321 USD'))
+    with pytest.raises(ValueError, match='different account'):
+        corroborate()
+
+    previous.write_text(SUMMARY)
+    with pytest.raises(ValueError, match='preceding month'):
+        corroborate()

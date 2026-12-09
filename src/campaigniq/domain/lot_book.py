@@ -406,6 +406,9 @@ class LotBook:
         if event.kind is PositionEventKind.SPLIT:
             self._apply_option_split(event)
             return ()
+        if event.kind is PositionEventKind.OPTION_STRIKE_ADJUSTMENT:
+            self._apply_option_strike_adjustment(event)
+            return ()
         allocations: list[LotAllocation] = []
         for change in event.changes:
             allocations.extend(
@@ -443,6 +446,37 @@ class LotBook:
         transformed = [replace(lot, instrument=new, quantity=lot.quantity * ratio) for lot in lots]
         # Validate every field before either instrument key is changed.
         self._lots[new] = transformed
+        del self._lots[old]
+
+    def _apply_option_strike_adjustment(self, event: PositionEvent) -> None:
+        """Rekey a verified existing series without creating a close or a new lot."""
+        if len(event.changes) != 2:
+            raise ValueError("Option strike adjustment requires two changes.")
+        old_change, new_change = event.changes
+        old, new = old_change.instrument, new_change.instrument
+        if (
+            not isinstance(old, OptionContract) or not isinstance(new, OptionContract)
+            or (old.underlying, old.expiration, old.option_type)
+            != (new.underlying, new.expiration, new.option_type)
+            or old.expiration < event.occurred_at.date()
+            or not all(s.is_finite() and s > 0 for s in (old.strike, new.strike))
+            or old.strike == new.strike
+        ):
+            raise ValueError("Option strike adjustment contract identities disagree.")
+        lots = self.lots(old)
+        if (
+            not lots or self.lots(new)
+            or any(not lot.quantity.is_finite()
+                   or lot.opened_at >= event.occurred_at for lot in lots)
+        ):
+            raise ValueError("Option strike adjustment lacks unique carried lots.")
+        quantity = sum((lot.quantity for lot in lots), Decimal(0))
+        if (
+            not quantity or any(lot.quantity * quantity <= 0 for lot in lots)
+            or old_change.quantity != -quantity or new_change.quantity != quantity
+        ):
+            raise ValueError("Option strike adjustment does not preserve quantity.")
+        self._lots[new] = [replace(lot, instrument=new) for lot in lots]
         del self._lots[old]
 
     def apply_signed_change(

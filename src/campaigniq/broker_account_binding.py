@@ -71,7 +71,7 @@ def document_identity(role,text):
     """Recognize explicit account headers only; never search transaction amounts."""
     if role=='schwab_forex_transaction_report':
         kind='forex'; values=re.findall(r'Account \(USD\):\s*([^,\s]+)',text)
-    elif role=='schwab_forex_monthly_statement':
+    elif role in ('schwab_forex_monthly_statement', 'schwab_forex_previous_statement'):
         kind='forex'; values=[]
         # Schwab can print the cash summary to the left of the account panel.
         # Read only the next row in the columns beneath the explicit header.

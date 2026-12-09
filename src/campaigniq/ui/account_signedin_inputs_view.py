@@ -459,6 +459,7 @@ def document_guidance(role,year,month):
         'schwab_opening_position_snapshot':f'Use the selected account’s {prior} month-end position snapshot only when no authoritative preceding state is available. It establishes opening positions for {name}; it is not a routine extra upload for every month.',
         'schwab_next_month_assignment_evidence':f'Use the selected account’s {following} evidence only when needed to resolve an assignment or exercise at the {name} month boundary. It supplements this month’s sources; it does not publish the next month.',
         'schwab_forex_transaction_report':f'Use the selected account’s Forex transaction export for the date range shown above. This is separate from the monthly Forex statement.',
+        'schwab_forex_previous_statement':f'Use the same Forex account’s {prior} monthly statement to establish opening positions for {name} when the first daily snapshot follows trades.',
         'schwab_forex_monthly_statement':f'Use the selected account’s Forex monthly statement for {name}, separate from the securities Brokerage Statement.',
         'schwab_crypto_statement':f'Use the selected account’s crypto statement for {name}. Crypto sources are reviewed separately from brokerage and Forex results.',
     }

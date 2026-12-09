@@ -164,13 +164,23 @@ def monthly_preview(service,session,draft,*,forex_applicable,crypto_applicable,f
                     findings.append('Crypto statement reconciliation failed; no source was repaired.')
                 crypto_ready=(crypto_applicable and all(crypto_status[k] for k in ('fill_control_reconciled','cash_control_reconciled','month_end_reconciled')))
                 if not crypto_status['month_end_reconciled']:findings.append('Crypto independent month-end controls have not reconciled.')
-        inventory=False;mismatches=[]
+        inventory=False;mismatches=[];adjustments=[]
         if prepared.ready and all(v.valid for v in identities):
             from campaigniq.monthly_import_execution import execute_monthly_import
             outcome=execute_monthly_import(prepared,authoritative_state_root=root/'state',supplied_inputs=supplied,
                 artifact_storage=storage,preview_only=True,_approved_forex=approved_forex)
             if outcome.finalized:raise ValueError('Unexpected finalization in monthly read-only preview')
             control=outcome.closing_reconciliation
+            from campaigniq.domain.position_event_kind import PositionEventKind
+            for event in outcome.result.position_events:
+                if event.kind is PositionEventKind.OPTION_STRIKE_ADJUSTMENT:
+                    before, after = (change.instrument for change in event.changes)
+                    adjustments.append(
+                        f"{event.occurred_at:%Y-%m-%d}: {before.underlying} special dividend "
+                        f"adjusted the open option strike from ${before.strike:,.2f} "
+                        f"to ${after.strike:,.2f} (OCC memo 60200). "
+                        "This was not a trade; original broker files are unchanged."
+                    )
             inventory=control.reconciled and not control.forex_source_findings
             findings.extend(control.forex_source_findings)
             forex_csv_control=MonthlyInputRole.SCHWAB_FOREX_MONTHLY_STATEMENT not in supplied
@@ -196,6 +206,7 @@ def monthly_preview(service,session,draft,*,forex_applicable,crypto_applicable,f
             approved_forex_financials=approved_forex.calculation['totals'] if approved_forex is not None else None,
             securities_inventory_reconciled=inventory,inventory_mismatches=mismatches,
             all_source_controls_ready=ready,source_findings=list(dict.fromkeys(findings)),
+            option_adjustment_notes=adjustments,
             publication_authorized=False,publication_integration_ready=False,
             publication_blocker=('Monthly source checks passed. Publication requires the enabled application workflow and separate month confirmation.'
                 if ready else 'Month is not ready to publish. Resolve the source and inventory findings shown above; the original sources have been retained.'))

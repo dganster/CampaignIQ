@@ -101,6 +101,16 @@ def stage_monthly_uploads(*, upload_dir, uploads):
             monthly_path = extract_pdf_text(monthly_path, upload_dir / "schwab_forex_monthly_statement.txt")
         supplied[MonthlyInputRole.SCHWAB_FOREX_MONTHLY_STATEMENT] = monthly_path
 
+    previous_role = MonthlyInputRole.SCHWAB_FOREX_PREVIOUS_STATEMENT
+    forex_previous = uploads.get(previous_role)
+    if forex_previous is not None:
+        suffix = Path(forex_previous.name).suffix.lower()
+        previous_path = upload_dir / f"forex_previous_statement{suffix}"
+        previous_path.write_bytes(forex_previous.getvalue())
+        if suffix == ".pdf":
+            previous_path = extract_pdf_text(previous_path, upload_dir / "forex_previous_statement.txt")
+        supplied[previous_role] = previous_path
+
     crypto_upload = uploads.get(MonthlyInputRole.SCHWAB_CRYPTO_STATEMENT)
     if crypto_upload is not None:
         suffix = Path(crypto_upload.name).suffix
