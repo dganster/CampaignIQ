@@ -192,3 +192,26 @@ def test_roll_view_shows_cumulative_gross_credit_and_debit():
     assert ('Gross roll credits','$100.00') in ui.metrics and ('Gross roll debits paid','$300.00') in ui.metrics
     assert '-$300.00' in ui.tables[0].to_html()
     assert any('not realized P&L' in text for text in ui.captions)
+
+
+def test_verified_mixed_market_archive_preserves_securities_roll(tmp_path, monkeypatch):
+    history = tmp_path / 'Account Trade History May 2026.csv'
+    history.write_text(
+        'Account Statement test\n\n'
+        'Account Trade History\n'
+        ',Exec Time,Spread,Side,Qty,Pos Effect,Symbol,Exp,Strike,Type,Price,Net Price,Order Type\n'
+        ',5/1/26 09:50:00,VERTICAL,BUY,+1,TO CLOSE,/ES,/EW1X26,7590,PUT,7.55,.45,LMT\n'
+        ',,,SELL,-1,TO OPEN,/ES,/EW1X26,7585,PUT,7.10,DEBIT,\n'
+        ',5/1/26 10:00:00,DIAGONAL,BUY,+1,TO CLOSE,APD,18 JUN 26,270,CALL,2.00,1.00,LMT\n'
+        ',,,SELL,-1,TO OPEN,APD,17 JUL 26,280,CALL,3.00,CREDIT,\n\n'
+        'Forex Statements\n'
+        ',Date,Time,Type,Ref #,Description,Commissions & Fees,Amount,Amount(USD),Balance\n\n'
+    )
+    original = history.read_bytes()
+    monkeypatch.setattr(evidence_module, '_source_matches_manifest', lambda *a: True)
+    entries = rows(roll())
+    storage = SimpleNamespace(exists=lambda key: True)
+    result, warnings = evidence_module.load_campaign_rolls(storage, tmp_path, entries, entries)
+    assert len(result) == 1 and result[0].net_cash_flow == D('100')
+    assert warnings == ()
+    assert history.read_bytes() == original
