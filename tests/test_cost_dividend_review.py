@@ -256,3 +256,19 @@ Total Options
             paths[Role.SCHWAB_CLOSING_POSITION_SNAPSHOT].write_text(
                 closing.replace("$1040 EXP 01/15/27", "$1045 EXP 01/15/27")
             )
+
+
+def test_statement_strike_can_wrap_to_the_expiration_line(tmp_path):
+    wrapped = STATEMENT
+    for strike in (1060, 1030, 1040):
+        row, continuation = wrapped.split(f'WHSL${strike}', 1)
+        amounts, rest = continuation.split('\n', 1)
+        contract_date, expiration = rest.lstrip().split(' EXP ', 1)
+        wrapped = f'{row}WHSL{amounts}\n      {contract_date} NEW${strike} EXP {expiration}'
+
+    result = run(tmp_path, statement=wrapped)
+    assert result.position_events[0].kind is PositionEventKind.OPTION_STRIKE_ADJUSTMENT
+
+    conflicting = wrapped.replace('NEW$1060 EXP', 'NEW$1030 EXP')
+    with pytest.raises(ValueError, match='COST statement trade details disagree'):
+        run(tmp_path, statement=conflicting)

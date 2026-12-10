@@ -40,12 +40,13 @@ EXPECTED = (
 _DAY = re.compile(r"^\s*(\d{2})/(\d{2})(?:\s|$)")
 _ROW = re.compile(
     r"^\s*(?:\d{2}/\d{2}\s+)?(Sale\s+Short Sale|Purchase\s+Cover Short)"
-    r"\s+COST\s+.*?\bPUT\b.*?\$([\d,]+(?:\.\d+)?)\s*"
+    r"\s+COST\s+(.*?\bPUT\b.*?)\s+"
     r"(?:EXP\s+)?(\(?[\d,]+\.\d+\)?)\s+([\d,]+\.\d+)\s+"
     r"([\d,]+\.\d+)\s+(\(?[\d,]+\.\d+\)?)(?:\s|$)"
 )
 _EXPIRATION = re.compile(r"\bEXP\s+(\d{2}/\d{2}/(?:\d{4}|\d{2}))\b")
 _FULL_CONTRACT_DATE = re.compile(r"\b(\d{2}/\d{2}/\d{4})\b")
+_DESCRIPTION_STRIKE = re.compile(r"\$([\d,]+(?:\.\d+)?)(?=\s|$)")
 _DETAIL = re.compile(r"\b([\d,]+\.\d+)\s+P\b")
 
 
@@ -91,7 +92,7 @@ def _statement_rows(lines):
         match = _ROW.match(line)
         if match is None:
             continue
-        action, strike, quantity, price, fee, cash = match.groups()
+        action, description, quantity, price, fee, cash = match.groups()
         context = [line]
         for detail in lines[index + 1 : index + 4]:
             if _DAY.match(detail) or re.search(r"\b(?:Sale|Purchase)\b", detail):
@@ -108,15 +109,20 @@ def _statement_rows(lines):
             )
         }
         detail_strikes = {_number(value) for value in _DETAIL.findall(details)}
-        strike, quantity, price, fee, cash = map(
-            _number, (strike, quantity, price, fee, cash)
-        )
+        descriptions = [description, *context[1:]]
+        description_strikes = {
+            _number(value)
+            for part in descriptions
+            for value in _DESCRIPTION_STRIKE.findall(part.split("Commission", 1)[0])
+        }
+        quantity, price, fee, cash = map(_number, (quantity, price, fee, cash))
         opening = action.startswith("Sale")
         if (
             activity_day is None
             or not START <= activity_day <= END
             or len(expiration) != 1
-            or detail_strikes != {strike}
+            or len(description_strikes) != 1
+            or detail_strikes != description_strikes
             or quantity != (-QUANTITY if opening else QUANTITY)
             or price <= 0
             or fee < 0
@@ -127,7 +133,7 @@ def _statement_rows(lines):
             - fee
         ):
             raise ValueError("COST statement trade details disagree.")
-        rows.append((activity_day, _contract(expiration.pop(), strike), opening, price))
+        rows.append((activity_day, _contract(expiration.pop(), description_strikes.pop()), opening, price))
     return rows
 
 
