@@ -20,7 +20,7 @@ def load_campaign_rolls(storage, root, evidence, selected_entries):
     selected_ids={id(row) for row in selected_entries}
     selected_rolls=[row for row in selected_entries if row['action'] in {'Roll: open','Roll: close'}]
     months=sorted({row['period_start'][:7] for row in selected_rolls})
-    reader=ThinkorswimTradeReader(ThinkorswimSourceReader(),ThinkorswimTradeHistoryReader())
+    reader=ThinkorswimTradeReader(ThinkorswimSourceReader(),ThinkorswimTradeHistoryReader(securities_only=True))
     accepted=[];warnings=[];matched=set()
     for month in months:
         start=date.fromisoformat(month+'-01');end=start.replace(day=calendar.monthrange(start.year,start.month)[1])
