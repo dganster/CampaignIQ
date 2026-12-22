@@ -6,8 +6,10 @@ from decimal import Decimal
 
 from campaigniq.treasury_ladder import (
     COLUMNS,
+    SALE_COLUMNS,
     project_receipts,
     read_open_treasury_lots,
+    read_treasury_sales,
 )
 from campaigniq.treasury_reconciliation import (
     CASH_COLUMNS,
@@ -20,7 +22,7 @@ from campaigniq.ui.income_performance import money
 def show_treasury_ladder(st):
     with st.expander("Treasury maturity and coupon ladder"):
         st.caption(
-            "Upload a CSV of fully open Treasury bill and fixed-rate note lots. "
+            "Upload the original Treasury bill and fixed-rate note purchase lots. "
             "Use account labels to view the brokerage account and IRA together."
         )
         st.download_button(
@@ -31,12 +33,32 @@ def show_treasury_ladder(st):
             key="treasury_lot_template",
         )
         upload = st.file_uploader(
-            "Open Treasury lots", type=["csv"], key="treasury_lots"
+            "Treasury purchase lots", type=["csv"], key="treasury_lots"
         )
         if upload is None:
             return
+        st.download_button(
+            "Download sale template",
+            ",".join(SALE_COLUMNS) + "\n",
+            "treasury-sales.csv",
+            "text/csv",
+            key="treasury_sale_template",
+        )
+        sales_upload = st.file_uploader(
+            "Treasury sales (optional)", type=["csv"], key="treasury_sales"
+        )
+        st.caption(
+            "Use the original purchase ID for each sale allocation. Enter the net "
+            "proceeds allocated to that lot and the first scheduled payment the "
+            "sold face is no longer entitled to receive."
+        )
         try:
             lots = read_open_treasury_lots(upload.getvalue().decode("utf-8-sig"))
+            sales = ()
+            if sales_upload is not None:
+                sales = read_treasury_sales(
+                    sales_upload.getvalue().decode("utf-8-sig"), lots
+                )
         except (UnicodeError, ValueError) as error:
             st.error(str(error))
             return
@@ -44,8 +66,8 @@ def show_treasury_ladder(st):
         from_date = st.date_input(
             "Show cash receipts from", date.today(), key="treasury_from"
         )
-        posted_through = _show_cash_reconciliation(st, lots)
-        events = project_receipts(lots, from_date=from_date)
+        posted_through = _show_cash_reconciliation(st, lots, sales)
+        events = project_receipts(lots, from_date=from_date, sales=sales)
         if posted_through is not None:
             events = tuple(event for event in events if event.day > posted_through)
         st.caption(
@@ -58,7 +80,7 @@ def show_treasury_ladder(st):
                     "Account": lot.account,
                     "CUSIP": lot.cusip,
                     "Maturity": lot.maturity,
-                    "Face value": money(lot.face),
+                    "Original face value": money(lot.face),
                     "Clean cost": money(lot.clean_cost),
                     "Accrued paid": money(lot.accrued_paid),
                     "Fees": money(lot.fees),
@@ -124,7 +146,7 @@ def show_treasury_ladder(st):
             )
 
 
-def _show_cash_reconciliation(st, lots):
+def _show_cash_reconciliation(st, lots, sales):
     st.download_button(
         "Download posted cash template",
         ",".join(CASH_COLUMNS) + "\n",
@@ -133,17 +155,18 @@ def _show_cash_reconciliation(st, lots):
         key="treasury_cash_template",
     )
     upload = st.file_uploader(
-        "Posted Treasury purchases, principal, and coupons",
+        "Posted Treasury purchases, sales, principal, and coupons",
         type=["csv"],
         key="treasury_cash",
     )
     if upload is None:
         return None
     st.caption(
-        "Use the settlement date for purchases and the scheduled payment date for "
-        "principal and coupons in due_date. Use Schwab’s posting date in posted_date. "
+        "Use the settlement date for purchases and sales and the scheduled payment "
+        "date for principal and coupons in due_date. "
+        "Use Schwab’s posting date in posted_date. "
         "Enter purchase debits as negative amounts including accrued interest "
-        "and fees. "
+        "and fees. Enter sales as positive net proceeds. "
         "The review compares both sources through the selected "
         "date. The forward ladder starts after that date."
     )
@@ -160,11 +183,12 @@ def _show_cash_reconciliation(st, lots):
     try:
         posted = read_posted_cash(upload.getvalue().decode("utf-8-sig"))
         checks = reconcile_receipts(
-            project_receipts(lots),
+            project_receipts(lots, sales=sales),
             posted,
             from_date=start,
             through_date=through,
             lots=lots,
+            sales=sales,
         )
     except (UnicodeError, ValueError) as error:
         st.error(str(error))

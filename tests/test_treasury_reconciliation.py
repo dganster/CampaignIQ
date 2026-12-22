@@ -3,7 +3,13 @@ from decimal import Decimal
 
 import pytest
 
-from campaigniq.treasury_ladder import CashReceipt, TreasuryLot, project_receipts
+from campaigniq.treasury_ladder import (
+    SALE_COLUMNS,
+    CashReceipt,
+    TreasuryLot,
+    project_receipts,
+    read_treasury_sales,
+)
 from campaigniq.treasury_reconciliation import (
     CASH_COLUMNS,
     read_posted_cash,
@@ -100,4 +106,45 @@ def test_purchase_csv_rejects_positive_cash():
     with pytest.raises(ValueError, match="Purchase amount must be negative"):
         read_posted_cash(
             HEADER + "IRA,91282CPB1,cash-1,2026-12-17,2026-12-17,purchase,1.00\n"
+        )
+
+
+def test_partial_sale_preserves_earlier_coupon_and_reconciles_proceeds():
+    lot = TreasuryLot(
+        "IRA",
+        "purchase-1",
+        "91282CPB1",
+        "note",
+        date(2026, 12, 16),
+        date(2026, 12, 17),
+        date(2027, 9, 30),
+        Decimal("400000"),
+        Decimal("396541.10"),
+        Decimal("3000"),
+        Decimal(0),
+        Decimal("3.5"),
+    )
+    header = ",".join(SALE_COLUMNS) + "\n"
+    row = "IRA,91282CPB1,purchase-1,sale-1,2027-04-05,2027-09-30,100000,99850.12\n"
+    sales = read_treasury_sales(header + row, (lot,))
+    receipts = project_receipts((lot,), sales=sales)
+    assert [(event.day, event.principal, event.coupon) for event in receipts] == [
+        (date(2027, 3, 31), Decimal(0), Decimal(7000)),
+        (date(2027, 9, 30), Decimal(300000), Decimal(5250)),
+    ]
+    posted = read_posted_cash(
+        HEADER + "IRA,91282CPB1,posted-1,2027-04-05,2027-04-05,sale,99850.12\n"
+    )
+    checks = reconcile_receipts(
+        receipts,
+        posted,
+        from_date=date(2027, 4, 1),
+        through_date=date(2027, 4, 30),
+        sales=sales,
+    )
+    assert [(check.kind, check.status) for check in checks] == [("sale", "Matched")]
+    with pytest.raises(ValueError, match="exceeds"):
+        read_treasury_sales(
+            header + row + row.replace("sale-1", "sale-2").replace("100000", "350000"),
+            (lot,),
         )

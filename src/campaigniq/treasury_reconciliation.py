@@ -8,7 +8,13 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from io import StringIO
 
-from campaigniq.treasury_ladder import CENT, ZERO, CashReceipt, TreasuryLot
+from campaigniq.treasury_ladder import (
+    CENT,
+    ZERO,
+    CashReceipt,
+    TreasuryLot,
+    TreasurySale,
+)
 
 CASH_COLUMNS = (
     "account",
@@ -69,7 +75,7 @@ def read_posted_cash(text: str) -> tuple[PostedCash, ...]:
                 not receipt.account
                 or not receipt.transaction_id
                 or not re.fullmatch(r"[A-Z0-9]{9}", receipt.cusip)
-                or receipt.kind not in {"principal", "coupon", "purchase"}
+                or receipt.kind not in {"principal", "coupon", "purchase", "sale"}
             ):
                 raise ValueError(
                     "Check the account, CUSIP, transaction ID and payment kind."
@@ -98,6 +104,7 @@ def reconcile_receipts(
     from_date: date,
     through_date: date,
     lots: tuple[TreasuryLot, ...] = (),
+    sales: tuple[TreasurySale, ...] = (),
 ) -> tuple[CashCheck, ...]:
     if through_date < from_date:
         raise ValueError("The reconciliation end date must follow its start date.")
@@ -118,6 +125,12 @@ def reconcile_receipts(
                 lot.settlement_cost
             )
 
+    for sale in sales:
+        if from_date <= sale.settlement_date <= through_date:
+            expected[sale.settlement_date, sale.account, sale.cusip, "sale"] += (
+                sale.net_proceeds
+            )
+
     actual = defaultdict(Decimal)
     for receipt in posted:
         if (
@@ -132,7 +145,7 @@ def reconcile_receipts(
     for key in sorted(expected.keys() | actual.keys()):
         scheduled_amount = expected.get(key, ZERO)
         posted_amount = actual.get(key, ZERO)
-        cash_type = "purchase" if key[-1] == "purchase" else "receipt"
+        cash_type = key[-1] if key[-1] in {"purchase", "sale"} else "receipt"
         if scheduled_amount == posted_amount:
             status = "Matched"
         elif not scheduled_amount:

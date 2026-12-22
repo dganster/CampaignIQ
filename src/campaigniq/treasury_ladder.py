@@ -22,6 +22,16 @@ COLUMNS = (
     "fees",
     "coupon_pct",
 )
+SALE_COLUMNS = (
+    "account",
+    "cusip",
+    "purchase_id",
+    "sale_id",
+    "settlement_date",
+    "first_affected_payment",
+    "face_sold",
+    "net_proceeds",
+)
 ZERO = Decimal(0)
 CENT = Decimal("0.01")
 
@@ -60,7 +70,7 @@ class CashReceipt:
 
 
 def read_open_treasury_lots(text: str) -> tuple[TreasuryLot, ...]:
-    """Validate a normalized, user-supplied CSV of fully open purchase lots."""
+    """Validate a normalized, user-supplied CSV of original purchase lots."""
     reader = csv.DictReader(StringIO(text.removeprefix("\ufeff")))
     fields = reader.fieldnames or []
     if len(fields) != len(COLUMNS) or set(fields) != set(COLUMNS):
@@ -111,8 +121,84 @@ def read_open_treasury_lots(text: str) -> tuple[TreasuryLot, ...]:
         lots.append(lot)
         seen.add(key)
     if not lots:
-        raise ValueError("Add at least one open Treasury lot.")
+        raise ValueError("Add at least one Treasury purchase lot.")
     return tuple(lots)
+
+
+@dataclass(frozen=True)
+class TreasurySale:
+    account: str
+    cusip: str
+    purchase_id: str
+    sale_id: str
+    settlement_date: date
+    first_affected_payment: date
+    face_sold: Decimal
+    net_proceeds: Decimal
+
+
+def read_treasury_sales(
+    text: str, lots: tuple[TreasuryLot, ...]
+) -> tuple[TreasurySale, ...]:
+    """Read broker-confirmed allocations against the original purchase lots."""
+    reader = csv.DictReader(StringIO(text.removeprefix("\ufeff")))
+    fields = reader.fieldnames or []
+    if len(fields) != len(SALE_COLUMNS) or set(fields) != set(SALE_COLUMNS):
+        raise ValueError("Use the Treasury sale template columns.")
+    remaining = {(lot.account, lot.cusip, lot.transaction_id): lot.face for lot in lots}
+    lot_by_key = {(lot.account, lot.cusip, lot.transaction_id): lot for lot in lots}
+    payment_dates = {
+        key: {event.day for event in project_receipts((lot,))}
+        for key, lot in lot_by_key.items()
+    }
+    seen = set()
+    sales = []
+    for row in reader:
+        try:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError("Column count differs from the template.")
+            values = {name: value.strip() for name, value in row.items()}
+            for name in ("settlement_date", "first_affected_payment"):
+                values[name] = date.fromisoformat(values[name])
+            for name in ("face_sold", "net_proceeds"):
+                amount = Decimal(values[name])
+                if (
+                    not amount.is_finite()
+                    or amount <= 0
+                    or amount != amount.quantize(CENT)
+                ):
+                    raise ValueError(
+                        "Face sold and net proceeds must be positive dollar amounts."
+                    )
+                values[name] = amount
+            sale = TreasurySale(**values)
+            key = (sale.account, sale.cusip, sale.purchase_id)
+            lot = lot_by_key.get(key)
+            if lot is None:
+                raise ValueError("Sale does not match a purchase lot in this account.")
+            sale_key = (key, sale.sale_id)
+            if not sale.sale_id or sale_key in seen:
+                raise ValueError(
+                    "Sale ID is missing or repeated for this purchase lot."
+                )
+            if (
+                not lot.settlement_date <= sale.settlement_date < lot.maturity
+                or sale.first_affected_payment < sale.settlement_date
+                or sale.first_affected_payment not in payment_dates[key]
+            ):
+                raise ValueError(
+                    "Check the settlement and first affected payment dates."
+                )
+            if sale.face_sold > remaining[key]:
+                raise ValueError("Total face sold exceeds the original purchase face.")
+        except (InvalidOperation, ValueError) as error:
+            raise ValueError(
+                f"Treasury sales CSV line {reader.line_num}: {error}"
+            ) from error
+        remaining[key] -= sale.face_sold
+        seen.add(sale_key)
+        sales.append(sale)
+    return tuple(sales)
 
 
 def _coupon_date(maturity: date, half_years_before: int) -> date:
@@ -130,23 +216,37 @@ def project_receipts(
     lots: tuple[TreasuryLot, ...],
     *,
     from_date: date | None = None,
+    sales: tuple[TreasurySale, ...] = (),
 ) -> tuple[CashReceipt, ...]:
-    """List contractual dates for regular coupons and principal."""
+    """List contractual receipts after applying confirmed sales to each payment."""
     events = []
     for lot in lots:
-        coupon = (lot.face * lot.coupon_pct / 200).quantize(CENT, ROUND_HALF_UP)
         if from_date is not None and lot.maturity < from_date:
             continue
-        events.append(
-            CashReceipt(lot.maturity, lot.account, lot.cusip, lot.face, coupon)
-        )
-        if lot.kind == "note":
-            intervals = 1
+        lot_sales = [
+            sale
+            for sale in sales
+            if (sale.account, sale.cusip, sale.purchase_id)
+            == (lot.account, lot.cusip, lot.transaction_id)
+        ]
+        intervals = 0
+        day = lot.maturity
+        while day > lot.settlement_date and (from_date is None or day >= from_date):
+            face = lot.face - sum(
+                sale.face_sold
+                for sale in lot_sales
+                if sale.first_affected_payment <= day
+            )
+            if face:
+                coupon = (face * lot.coupon_pct / 200).quantize(CENT, ROUND_HALF_UP)
+                principal = face if intervals == 0 else ZERO
+                events.append(
+                    CashReceipt(day, lot.account, lot.cusip, principal, coupon)
+                )
+            if lot.kind == "bill":
+                break
+            intervals += 1
             day = _coupon_date(lot.maturity, intervals)
-            while day > lot.settlement_date and (from_date is None or day >= from_date):
-                events.append(CashReceipt(day, lot.account, lot.cusip, ZERO, coupon))
-                intervals += 1
-                day = _coupon_date(lot.maturity, intervals)
     return tuple(
         sorted(events, key=lambda event: (event.day, event.account, event.cusip))
     )
