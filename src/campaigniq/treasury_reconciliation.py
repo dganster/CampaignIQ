@@ -1,4 +1,4 @@
-"""Compare scheduled Treasury principal and coupons with posted broker cash."""
+"""Compare Treasury settlements, principal, and coupons with posted broker cash."""
 
 import csv
 import re
@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from io import StringIO
 
-from campaigniq.treasury_ladder import CENT, ZERO, CashReceipt
+from campaigniq.treasury_ladder import CENT, ZERO, CashReceipt, TreasuryLot
 
 CASH_COLUMNS = (
     "account",
@@ -58,8 +58,8 @@ def read_posted_cash(text: str) -> tuple[PostedCash, ...]:
                 raise ValueError("Column count differs from the template.")
             fields = {key: value.strip() for key, value in row.items()}
             amount = Decimal(fields.pop("amount"))
-            if not amount.is_finite() or amount <= 0 or amount != amount.quantize(CENT):
-                raise ValueError("Receipt amount must be positive dollars and cents.")
+            if not amount.is_finite() or amount != amount.quantize(CENT):
+                raise ValueError("Cash amount must be in dollars and cents.")
             due = date.fromisoformat(fields.pop("due_date"))
             posted = date.fromisoformat(fields.pop("posted_date"))
             receipt = PostedCash(
@@ -69,11 +69,16 @@ def read_posted_cash(text: str) -> tuple[PostedCash, ...]:
                 not receipt.account
                 or not receipt.transaction_id
                 or not re.fullmatch(r"[A-Z0-9]{9}", receipt.cusip)
-                or receipt.kind not in {"principal", "coupon"}
+                or receipt.kind not in {"principal", "coupon", "purchase"}
             ):
                 raise ValueError(
                     "Check the account, CUSIP, transaction ID and payment kind."
                 )
+            if receipt.kind == "purchase":
+                if amount >= 0:
+                    raise ValueError("Purchase amount must be negative.")
+            elif amount <= 0:
+                raise ValueError("Receipt amount must be positive.")
             key = (receipt.account, receipt.transaction_id, receipt.cusip, receipt.kind)
             if key in seen:
                 raise ValueError("Duplicate posted receipt.")
@@ -92,6 +97,7 @@ def reconcile_receipts(
     *,
     from_date: date,
     through_date: date,
+    lots: tuple[TreasuryLot, ...] = (),
 ) -> tuple[CashCheck, ...]:
     if through_date < from_date:
         raise ValueError("The reconciliation end date must follow its start date.")
@@ -105,6 +111,12 @@ def reconcile_receipts(
             ):
                 if amount:
                     expected[event.day, event.account, event.cusip, kind] += amount
+
+    for lot in lots:
+        if from_date <= lot.settlement_date <= through_date:
+            expected[lot.settlement_date, lot.account, lot.cusip, "purchase"] -= (
+                lot.settlement_cost
+            )
 
     actual = defaultdict(Decimal)
     for receipt in posted:
@@ -120,12 +132,13 @@ def reconcile_receipts(
     for key in sorted(expected.keys() | actual.keys()):
         scheduled_amount = expected.get(key, ZERO)
         posted_amount = actual.get(key, ZERO)
+        cash_type = "purchase" if key[-1] == "purchase" else "receipt"
         if scheduled_amount == posted_amount:
             status = "Matched"
         elif not scheduled_amount:
-            status = "Unmatched receipt"
+            status = f"Unmatched {cash_type}"
         elif not posted_amount:
-            status = "Missing receipt"
+            status = f"Missing {cash_type}"
         else:
             status = "Amount differs"
         checks.append(CashCheck(*key, scheduled_amount, posted_amount, status))

@@ -133,13 +133,18 @@ def _show_cash_reconciliation(st, lots):
         key="treasury_cash_template",
     )
     upload = st.file_uploader(
-        "Posted Treasury principal and coupons", type=["csv"], key="treasury_cash"
+        "Posted Treasury purchases, principal, and coupons",
+        type=["csv"],
+        key="treasury_cash",
     )
     if upload is None:
         return None
     st.caption(
-        "Use the scheduled payment for due_date and the date Schwab posted it "
-        "for posted_date. The review compares both sources through the selected "
+        "Use the settlement date for purchases and the scheduled payment date for "
+        "principal and coupons in due_date. Use Schwab’s posting date in posted_date. "
+        "Enter purchase debits as negative amounts including accrued interest "
+        "and fees. "
+        "The review compares both sources through the selected "
         "date. The forward ladder starts after that date."
     )
     start = st.date_input(
@@ -159,6 +164,7 @@ def _show_cash_reconciliation(st, lots):
             posted,
             from_date=start,
             through_date=through,
+            lots=lots,
         )
     except (UnicodeError, ValueError) as error:
         st.error(str(error))
@@ -179,5 +185,5 @@ def _show_cash_reconciliation(st, lots):
             ]
         )
     else:
-        st.info("No scheduled or posted receipts in the reconciliation period.")
+        st.info("No expected or posted cash in the reconciliation period.")
     return through
