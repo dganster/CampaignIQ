@@ -4,6 +4,9 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
+from campaigniq.importers.schwab.treasury_transactions import (
+    read_treasury_purchase_debits,
+)
 from campaigniq.treasury_ladder import (
     COLUMNS,
     SALE_COLUMNS,
@@ -66,6 +69,7 @@ def show_treasury_ladder(st):
         from_date = st.date_input(
             "Show cash receipts from", date.today(), key="treasury_from"
         )
+        _show_schwab_purchase_review(st, lots)
         posted_through = _show_cash_reconciliation(st, lots, sales)
         events = project_receipts(lots, from_date=from_date, sales=sales)
         if posted_through is not None:
@@ -142,6 +146,50 @@ def show_treasury_ladder(st):
                         "Total cash": money(event.total),
                     }
                     for event in events
+                ]
+            )
+
+
+def _show_schwab_purchase_review(st, lots):
+    with st.expander("Check purchase debits from Schwab Transactions"):
+        st.caption(
+            "Choose the account that supplied each export. Schwab provides trade "
+            "dates and debits in this file. Settlement dates come from the purchase "
+            "lots. This comparison does not verify cash posting dates."
+        )
+        for account in sorted({lot.account for lot in lots}):
+            upload = st.file_uploader(
+                f"Schwab Transactions CSV · {account}",
+                type=["csv"],
+                key=f"treasury_schwab:{account}",
+            )
+            if upload is None:
+                continue
+            account_lots = tuple(lot for lot in lots if lot.account == account)
+            try:
+                debits = read_treasury_purchase_debits(
+                    upload.getvalue().decode("utf-8-sig"), account, account_lots
+                )
+                checks = reconcile_receipts(
+                    (),
+                    debits,
+                    lots=account_lots,
+                    from_date=min(lot.settlement_date for lot in account_lots),
+                    through_date=max(lot.settlement_date for lot in account_lots),
+                )
+            except (UnicodeError, ValueError) as error:
+                st.error(str(error))
+                continue
+            st.table(
+                [
+                    {
+                        "Settlement date": item.due_date,
+                        "CUSIP": item.cusip,
+                        "Expected debit": money(item.expected),
+                        "Export debit": money(item.posted),
+                        "Status": item.status,
+                    }
+                    for item in checks
                 ]
             )
 

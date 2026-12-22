@@ -148,3 +148,43 @@ def test_partial_sale_preserves_earlier_coupon_and_reconciles_proceeds():
             header + row + row.replace("sale-1", "sale-2").replace("100000", "350000"),
             (lot,),
         )
+
+
+def test_schwab_purchase_review_uses_export_amount_and_confirmed_settlement():
+    from campaigniq.importers.schwab.treasury_transactions import (
+        read_treasury_purchase_debits,
+    )
+
+    lot = TreasuryLot(
+        "IRA",
+        "fixture",
+        "91282CPB1",
+        "note",
+        date(2026, 12, 16),
+        date(2026, 12, 17),
+        date(2027, 9, 30),
+        Decimal("400000"),
+        Decimal("396000"),
+        Decimal("3000"),
+        Decimal(0),
+        Decimal("3.5"),
+    )
+    header = "Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount\n"
+    buy = '12/16/2026,Buy,91282CPB1,NOTE,"400,000",$99.00,,-$399000.01\n'
+    fund = '12/16/2026,Buy,SNSXX,FUND,"650,000",$1.00,,-$650000.00\n'
+    posted = read_treasury_purchase_debits(header + buy + fund, "IRA", (lot,))
+    checks = reconcile_receipts(
+        (),
+        posted,
+        lots=(lot,),
+        from_date=lot.trade_date,
+        through_date=lot.settlement_date,
+    )
+    assert len(checks) == 1
+    assert checks[0].due_date == lot.settlement_date
+    assert checks[0].posted == Decimal("-399000.01")
+    assert checks[0].status == "Amount differs"
+    with pytest.raises(ValueError, match="unique lot"):
+        read_treasury_purchase_debits(header + buy * 2, "IRA", (lot,))
+    with pytest.raises(ValueError, match="No matching"):
+        read_treasury_purchase_debits(header + buy, "Brokerage", (lot,))
