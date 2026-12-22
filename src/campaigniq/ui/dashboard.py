@@ -1830,6 +1830,11 @@ def render_dashboard(*, selected_view=None, preferences_renderer=None):
         render_monthly_import_wizard()
         st.stop()
 
+    if view == "Positions":
+        from campaigniq.ui.treasury_ladder_view import show_treasury_ladder
+
+        show_treasury_ladder(st)
+
     try:
         summaries, monthly_attributions, monthly_forex_attributions = load_summaries()
         lifecycle_history = load_lifecycle_history_from_storage(ARTIFACT_STORAGE)

@@ -1,4 +1,5 @@
 """Cash-posted income and statement-account performance, with explicit coverage."""
+from datetime import timedelta
 from decimal import Decimal
 
 def money(value):return ('−' if value<0 else '')+f'${abs(value):,.2f}'
@@ -28,6 +29,37 @@ def show_statement(st,evidence,*,realized=None,known_forex_financing=None):
         else:st.info('No percentage return calculated: external cash flows or a nonpositive opening value require a suitable valuation and timing method.')
     else:st.info('Statement investment result unavailable: complete account valuations and zero non-cash activity are required.')
 
+def reporting_period_statement_result(summaries):
+    """Compute the account-value bridge and return for contiguous verified months."""
+    if not summaries:
+        return None, None
+    statements = []
+    for summary in summaries:
+        statement = summary.statement_income
+        if (
+            summary.statement_income_status != 'verified'
+            or statement is None
+            or statement.account_investment_result is None
+            or statement.period_start != summary.period_start
+            or statement.period_end != summary.period_end
+        ):
+            return None, None
+        if statements:
+            previous = statements[-1]
+            if (
+                previous.period_end + timedelta(days=1) != statement.period_start
+                or previous.ending_value != statement.beginning_value
+            ):
+                return None, None
+        statements.append(statement)
+
+    result = sum((item.account_investment_result for item in statements), Decimal(0))
+    starting_value = statements[0].beginning_value
+    if starting_value <= 0 or any(item.deposits or item.withdrawals for item in statements):
+        return result, None
+    return result, result / starting_value
+
+
 def show_summary(st,summaries):
     verified=[s for s in summaries if s.statement_income_status=='verified']
     st.caption(f'Statement income coverage: {len(verified):,} of {len(summaries):,} published months verified. Missing or unsupported sources are not treated as zero.')
@@ -44,4 +76,14 @@ def show_summary(st,summaries):
         if any(s.forex_policy_approved for s in verified):
             st.metric('Including known approved Forex financing',money(sum((s.realized_plus_income_and_known_financing for s in verified),Decimal(0))))
     else:st.info('An all-period income-inclusive total is withheld until every displayed month has verified statement income.')
+    if len(summaries) > 1:
+        investment_result, period_return = reporting_period_statement_result(summaries)
+        if investment_result is None:
+            st.info('Reporting-period statement results require contiguous, verified account values.')
+        else:
+            st.metric('Reporting-period brokerage statement investment result', money(investment_result))
+            if period_return is not None:
+                st.metric('Reporting-period statement return · no external flows', f'{period_return:.2%}')
+            else:
+                st.info('A percentage return requires no external flows and a positive opening account value.')
     st.caption('Income-inclusive realized figures exclude unrealized changes. Forex financing is included only where separately verified; a missing financing source is not proof of zero cost. Crypto remains separate.')
