@@ -9,6 +9,11 @@ from campaigniq.treasury_ladder import (
     project_receipts,
     read_open_treasury_lots,
 )
+from campaigniq.treasury_reconciliation import (
+    CASH_COLUMNS,
+    read_posted_cash,
+    reconcile_receipts,
+)
 from campaigniq.ui.income_performance import money
 
 
@@ -39,7 +44,10 @@ def show_treasury_ladder(st):
         from_date = st.date_input(
             "Show cash receipts from", date.today(), key="treasury_from"
         )
+        posted_through = _show_cash_reconciliation(st, lots)
         events = project_receipts(lots, from_date=from_date)
+        if posted_through is not None:
+            events = tuple(event for event in events if event.day > posted_through)
         st.caption(
             "Projected contractual cash if held to maturity. Confirm dates and "
             "amounts against posted broker transactions. IRA receipts stay in the IRA."
@@ -114,3 +122,62 @@ def show_treasury_ladder(st):
                     for event in events
                 ]
             )
+
+
+def _show_cash_reconciliation(st, lots):
+    st.download_button(
+        "Download posted cash template",
+        ",".join(CASH_COLUMNS) + "\n",
+        "treasury-posted-cash.csv",
+        "text/csv",
+        key="treasury_cash_template",
+    )
+    upload = st.file_uploader(
+        "Posted Treasury principal and coupons", type=["csv"], key="treasury_cash"
+    )
+    if upload is None:
+        return None
+    st.caption(
+        "Use the scheduled payment for due_date and the date Schwab posted it "
+        "for posted_date. The review compares both sources through the selected "
+        "date. The forward ladder starts after that date."
+    )
+    start = st.date_input(
+        "Reconcile from",
+        min(lot.settlement_date for lot in lots),
+        key="treasury_cash_start",
+    )
+    through = st.date_input(
+        "Reconcile through",
+        date.today(),
+        key="treasury_cash_end",
+    )
+    try:
+        posted = read_posted_cash(upload.getvalue().decode("utf-8-sig"))
+        checks = reconcile_receipts(
+            project_receipts(lots),
+            posted,
+            from_date=start,
+            through_date=through,
+        )
+    except (UnicodeError, ValueError) as error:
+        st.error(str(error))
+        return None
+    if checks:
+        st.table(
+            [
+                {
+                    "Due date": item.due_date,
+                    "Account": item.account,
+                    "CUSIP": item.cusip,
+                    "Type": item.kind.title(),
+                    "Expected": money(item.expected),
+                    "Posted": money(item.posted),
+                    "Status": item.status,
+                }
+                for item in checks
+            ]
+        )
+    else:
+        st.info("No scheduled or posted receipts in the reconciliation period.")
+    return through
